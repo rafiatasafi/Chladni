@@ -2,7 +2,7 @@
  * pitch-detector.js
  *
  * Single-note fundamental frequency detection using the YIN algorithm
- * (de Cheveigné & Kawahara, 2002). This is step 1 of the Chord Quest
+ * (de Cheveigné & Kawahara, 2002). This is step 1 of the Chladni
  * DSP upgrade: main-thread version for fast iteration. Step 2 moves
  * this same core loop into an AudioWorkletProcessor so it runs on
  * the audio rendering thread instead of blocking on rAF.
