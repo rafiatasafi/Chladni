@@ -440,6 +440,10 @@ function routeAudio() {
 async function start() {
   $('status').textContent = 'Requesting microphone…';
   let stream;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $('status').textContent = 'Microphone needs a secure context. Run `npm start` and open http://localhost:8000/ (file:// and LAN-IP http:// are blocked by the browser).';
+    return;
+  }
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: {
       echoCancellation: false, noiseSuppression: false, autoGainControl: false,
