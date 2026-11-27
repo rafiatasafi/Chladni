@@ -21,9 +21,7 @@
  *   - any blocking in process() causes audible glitches ("audio dropout")
  *   - YIN on a 2048-sample buffer takes ~0.5ms on modern hardware — safe
  *
- * Step 2 of the Chord Quest DSP upgrade. Step 3 will add HPS-based
- * polyphonic detection in a second processor (or an extended version
- * of this one that also runs an FFT).
+ * Part of Chladni. The HPS processor (hps-processor.js) handles chords.
  */
 
 class YinProcessor extends AudioWorkletProcessor {
@@ -37,7 +35,9 @@ class YinProcessor extends AudioWorkletProcessor {
      * produce ~344 detections/second — wasteful and noisier than running
      * on a longer window.
      */
-    this.BUFFER_SIZE = 2048;    // ~46ms at 44.1kHz — same as main-thread version
+    this.BUFFER_SIZE = 2048;    // ~46ms analysis window at 44.1kHz
+    this.HOP_SIZE    = 1024;    // run every 1024 samples (50% overlap) → ~23ms updates
+    this.RMS_THRESHOLD = 0.008; // below this the input is treated as silence
     this.THRESHOLD   = 0.15;    // YIN confidence threshold (lower = stricter)
     this.MIN_FREQ    = 60;      // Hz — below low E on guitar
     this.MAX_FREQ    = 1400;    // Hz — above high E, 12th fret
@@ -49,6 +49,9 @@ class YinProcessor extends AudioWorkletProcessor {
     // Receive config updates from main thread (e.g. threshold tweaks)
     this.port.onmessage = (e) => {
       if (e.data.threshold !== undefined) this.THRESHOLD = e.data.threshold;
+      if (e.data.minFreq   !== undefined) this.MIN_FREQ  = e.data.minFreq;
+      if (e.data.maxFreq   !== undefined) this.MAX_FREQ  = e.data.maxFreq;
+      if (e.data.rmsThresh !== undefined) this.RMS_THRESHOLD = e.data.rmsThresh;
     };
   }
 
@@ -66,9 +69,9 @@ class YinProcessor extends AudioWorkletProcessor {
       this._ring[this._ringPos++ % this.BUFFER_SIZE] = channel[i];
     }
 
-    // Only run YIN and post a result every full buffer's worth of frames
+    // Run YIN and post a result every HOP_SIZE samples (overlapping windows)
     this._framesSincePost += channel.length;
-    if (this._framesSincePost < this.BUFFER_SIZE) return true;
+    if (this._framesSincePost < this.HOP_SIZE) return true;
     this._framesSincePost = 0;
 
     // Linearize the ring buffer into a contiguous snapshot for YIN
@@ -77,11 +80,16 @@ class YinProcessor extends AudioWorkletProcessor {
     snapshot.set(this._ring.subarray(offset));
     snapshot.set(this._ring.subarray(0, offset), this.BUFFER_SIZE - offset);
 
-    const freq = this._yinDetect(snapshot);
+    // Silence gate: without it YIN happily "finds" pitch in room noise
+    let sumSq = 0;
+    for (let i = 0; i < snapshot.length; i++) sumSq += snapshot[i] * snapshot[i];
+    const rms = Math.sqrt(sumSq / snapshot.length);
+
+    const freq = rms < this.RMS_THRESHOLD ? null : this._yinDetect(snapshot);
 
     // Post result regardless — null means "silence/noise this frame"
     // The main thread decides how to display it (hold last note, dim, etc.)
-    this.port.postMessage({ freq, timestamp: currentTime });
+    this.port.postMessage({ freq, rms, timestamp: currentTime });
 
     return true; // keep alive
   }

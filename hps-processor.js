@@ -24,8 +24,8 @@
  *   - Octave errors are common (2f vs f ambiguity)
  *   - Clean guitar signal assumed; heavy distortion smears harmonics
  *
- * Step 3 of the pipeline. Runs alongside YinProcessor — both live
- * on the audio thread, results posted back to main thread separately.
+ * Part of Chladni. Runs alongside YinProcessor — both live on the audio
+ * thread, results posted back to the main thread separately.
  */
 
 const TWO_PI = 2 * Math.PI;
@@ -67,6 +67,11 @@ class HpsProcessor extends AudioWorkletProcessor {
     // so the full note sustain is captured, not just the attack transient.
     this.FLUX_THRESHOLD    = 2.0;
     this.ONSET_HOLD_FRAMES = 8;   // ~370ms hold after onset at 50% overlap
+    // The onset gate is tuned for plucked instruments. Sustained sources
+    // (voice, bowed strings, winds, organ) have little spectral flux, so the
+    // gate would drop them ~370ms after the attack. Set useOnsetGate=false
+    // (the RMS gate still rejects silence) for those.
+    this.USE_ONSET_GATE    = true;
     this._prevMag          = null; // magnitude spectrum from previous frame
     this._onsetHoldCount   = 0;   // frames remaining in hold window
 
@@ -87,6 +92,10 @@ class HpsProcessor extends AudioWorkletProcessor {
       if (e.data.peakThresh  !== undefined) this.PEAK_THRESH  = e.data.peakThresh;
       if (e.data.fluxThresh  !== undefined) this.FLUX_THRESHOLD = e.data.fluxThresh;
       if (e.data.onsetHold   !== undefined) this.ONSET_HOLD_FRAMES = e.data.onsetHold;
+      if (e.data.useOnsetGate !== undefined) this.USE_ONSET_GATE = !!e.data.useOnsetGate;
+      if (e.data.rmsThresh   !== undefined) this.RMS_THRESHOLD = e.data.rmsThresh;
+      if (e.data.minFreq     !== undefined) this.MIN_FREQ = e.data.minFreq;
+      if (e.data.maxFreq     !== undefined) this.MAX_FREQ = e.data.maxFreq;
     };
   }
 
@@ -153,7 +162,7 @@ class HpsProcessor extends AudioWorkletProcessor {
     }
 
     // Skip HPS entirely if no onset and hold has expired
-    if (this._onsetHoldCount === 0) {
+    if (this.USE_ONSET_GATE && this._onsetHoldCount === 0) {
       // Decay persistence so stale notes clear quickly during silence
       this._persistence.forEach((v, k) => {
         if (v <= 1) this._persistence.delete(k); else this._persistence.set(k, v - 1);
