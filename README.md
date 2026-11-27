@@ -82,7 +82,6 @@ Raw YIN output jumps around. `PitchTracker` applies a 5-frame median filter (rem
 - **Chord detection is experimental.** HPS at a 4096-sample FFT has about 10.8 Hz resolution, which is coarser than a semitone below roughly 180 Hz. On a 15-clip guitar benchmark it found the root every time but the full chord only 55% of the time. That is a small sample from one instrument, not a general accuracy claim. Latency from that benchmark excludes the ~140 ms peak-persistence delay.
 - **Single-note mode assumes one voice.** Accompaniment or a second instrument will confuse it.
 - **Chord mode no longer uses the onset gate.** The gate (spectral flux) suited plucked guitar but dropped sustained sources such as voice, strings and winds about 370 ms after the attack. It is now off in the app (still on by default in the worklet, because `benchmark.html` is calibrated against it), and only the RMS silence gate remains.
-- Not yet tested across browsers or devices. Needs a microphone and a browser with AudioWorklet support.
 
 ## Roadmap
 
