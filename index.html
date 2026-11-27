@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Chladni</title>
+<meta name="description" content="Sing or play into your microphone and watch a Chladni plate respond. It sharpens as you come into tune."/>
+<style>
+  :root {
+    --bg: #0a0c0f; --panel: #12151a; --line: #1e2229;
+    --text: #e2e5ea; --dim: #8b93a1;
+    --ok: #5ee6a8; --flat: #6aa7ff; --sharp: #ffb454; --multi: #a78bfa;
+    --mono: "SF Mono", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: var(--mono); padding: 28px 16px 40px;
+    display: flex; flex-direction: column; align-items: center; gap: 20px;
+  }
+  header { text-align: center; }
+  h1 { font-size: 26px; font-weight: 600; letter-spacing: .04em; }
+  .tagline { font-size: 12px; color: var(--dim); margin-top: 6px; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; width: 100%; max-width: 1000px; }
+  @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .panel-title { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin-bottom: 14px; }
+
+  #plate { display: block; width: 100%; aspect-ratio: 1; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); }
+
+  /* controls */
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  .field { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--dim); }
+  button, select, input {
+    font-family: var(--mono); font-size: 13px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px;
+  }
+  button { cursor: pointer; }
+  button:hover, select:hover, input:hover { border-color: var(--dim); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+  #toggleBtn { background: var(--ok); color: var(--bg); border-color: var(--ok); font-weight: 600; min-width: 140px; }
+  #toggleBtn.on { background: transparent; color: var(--text); border-color: var(--dim); }
+  input[type=number] { width: 84px; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; }
+  .seg button:last-child  { border-radius: 0 6px 6px 0; border-left: 0; }
+  .seg button[aria-pressed=true] { background: var(--line); border-color: var(--dim); }
+  .status { font-size: 12px; color: var(--dim); min-height: 16px; }
+
+  /* readout */
+  .note-big { font-size: 64px; font-weight: 700; line-height: 1; text-align: center; }
+  .note-oct { font-size: 24px; color: var(--dim); vertical-align: super; }
+  .note-hz  { font-size: 12px; color: var(--dim); text-align: center; margin-top: 6px; }
+  .tuner-track { position: relative; height: 6px; background: var(--line); border-radius: 3px; margin: 20px 0 6px; }
+  .tuner-zone { position: absolute; left: 40%; width: 20%; top: 0; bottom: 0; background: rgba(94,230,168,.25); border-radius: 3px; }
+  .tuner-needle { position: absolute; top: -4px; width: 5px; height: 14px; border-radius: 2px; background: var(--dim); transform: translateX(-50%); transition: left .05s linear; }
+  .verdict { text-align: center; font-size: 14px; min-height: 20px; font-weight: 600; }
+  .verdict.ok { color: var(--ok); } .verdict.flat { color: var(--flat); } .verdict.sharp { color: var(--sharp); }
+  .scale-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--dim); }
+
+  /* chord list */
+  .chord-notes { display: flex; flex-direction: column; gap: 8px; min-height: 60px; }
+  .chord-note { display: flex; align-items: center; gap: 10px; }
+  .note-pill { font-size: 13px; font-weight: 600; min-width: 44px; padding: 3px 8px; border-radius: 5px; background: #1a1f2e; color: var(--multi); text-align: center; }
+  .note-bar-wrap { flex: 1; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .note-bar { height: 100%; background: var(--multi); }
+  .note-freq-label { font-size: 11px; color: var(--dim); min-width: 62px; text-align: right; }
+  .chord-name { font-size: 14px; margin-top: 12px; min-height: 18px; color: var(--multi); }
+  .hint { font-size: 11px; color: var(--dim); line-height: 1.5; }
+
+  /* stats */
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; margin-bottom: 12px; }
+  .stat-val { font-size: 20px; font-weight: 600; }
+  .stat-lbl { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; margin-top: 2px; }
+  #trace { width: 100%; height: 90px; display: block; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
+  .row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+
+  footer { max-width: 1000px; font-size: 11px; color: var(--dim); text-align: center; line-height: 1.6; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chladni</h1>
+  <p class="tagline">Play or sing. Watch the plate sharpen as you come into tune.</p>
+</header>
+
+<div class="layout">
+  <div class="col">
+    <canvas id="plate" role="img" aria-label="Chladni plate visualization of the detected pitch"></canvas>
+    <div class="controls">
+      <button id="toggleBtn">Start listening</button>
+      <span class="status" id="status">Mic off</span>
+    </div>
+  </div>
+
+  <div class="col">
+    <!-- single-note readout -->
+    <div class="panel" id="singlePanel">
+      <div class="panel-title">Pitch</div>
+      <div class="note-big"><span id="noteName">—</span><span class="note-oct" id="noteOct"></span></div>
+      <div class="note-hz" id="noteHz">— Hz</div>
+      <div class="tuner-track" aria-hidden="true">
+        <div class="tuner-zone"></div>
+        <div class="tuner-needle" id="needle" style="left:50%"></div>
+      </div>
+      <div class="scale-labels" aria-hidden="true"><span>♭ −50¢</span><span>0</span><span>+50¢ ♯</span></div>
+      <div class="verdict" id="verdict">&nbsp;</div>
+    </div>
+
+    <!-- chord readout -->
+    <div class="panel" id="chordPanel" hidden>
+      <div class="panel-title">Chord (experimental)</div>
+      <div class="chord-notes" id="chordNotes"><span class="hint">play a chord…</span></div>
+      <div class="chord-name" id="chordName">&nbsp;</div>
+      <p class="hint" style="margin-top:10px">Chord detection is the least reliable part of Chladni. Use Single note for tuning practice.</p>
+    </div>
+
+    <!-- settings -->
+    <div class="panel">
+      <div class="panel-title">Settings</div>
+      <div class="controls">
+        <div class="field">Mode
+          <div class="seg" role="group" aria-label="Mode">
+            <button id="modeSingle" aria-pressed="true">Single note</button>
+            <button id="modeChord"  aria-pressed="false">Chord</button>
+          </div>
+        </div>
+        <label class="field">Instrument
+          <select id="instrument"></select>
+        </label>
+        <label class="field">A4 =
+          <input id="refA" type="number" min="410" max="480" step="1" value="440" />
+        </label>
+        <label class="field" id="targetField">Target note
+          <select id="target"></select>
+        </label>
+      </div>
+    </div>
+
+    <!-- stats -->
+    <div class="panel" id="statsPanel">
+      <div class="panel-title">This session</div>
+      <div class="stats">
+        <div><div class="stat-val" id="stInTune">—</div><div class="stat-lbl">in tune</div></div>
+        <div><div class="stat-val" id="stAvg">—</div><div class="stat-lbl">avg error</div></div>
+        <div><div class="stat-val" id="stTime">0s</div><div class="stat-lbl">played</div></div>
+      </div>
+      <canvas id="trace" aria-label="Pitch error over the last 10 seconds"></canvas>
+      <div class="row">
+        <span class="hint">last 10 s · green band = within ±10¢</span>
+        <button id="resetStats">Reset</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="sr-only" aria-live="polite" id="live"></div>
+
+<footer>
+  Everything runs in your browser. Audio is analysed locally and never recorded or uploaded.<br/>
+  The plate is an artistic model: sharper pitch → denser figure, flatter → sparser. In tune, it locks onto the note's figure.
+</footer>
+
+<script type="module">
+import {
+  freqToMidi, midiToFreq, midiToName, nearestNote, identifyChord,
+  INSTRUMENTS, modeForMidi, plateZ, makePRNG, detuneScale,
+  PitchTracker, SessionStats, IN_TUNE_CENTS,
+} from './chladni-core.js';
+
+const $ = (id) => document.getElementById(id);
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ─── Settings (persisted per-browser, best effort) ───────────────────────────
+const settings = { mode: 'single', instrument: 'general', refA: 440, target: 'auto' };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('chladni.settings') || '{}')); } catch {}
+const saveSettings = () => { try { localStorage.setItem('chladni.settings', JSON.stringify(settings)); } catch {} };
+
+// ─── State ────────────────────────────────────────────────────────────────────
+const tracker = new PitchTracker({ refA: settings.refA });
+const stats   = new SessionStats();
+let reading   = null;                 // latest single-note reading
+let chord     = { notes: [], last: -Infinity };
+let audio     = null;                 // { ctx, stream, source, yin, hps }
+let lastVerdict = '';
+
+// ─── UI setup ─────────────────────────────────────────────────────────────────
+for (const [key, inst] of Object.entries(INSTRUMENTS)) {
+  const o = document.createElement('option');
+  o.value = key; o.textContent = `${inst.label} (${inst.min}–${inst.max} Hz)`;
+  $('instrument').appendChild(o);
+}
+{
+  const auto = document.createElement('option');
+  auto.value = 'auto'; auto.textContent = 'Auto (nearest)';
+  $('target').appendChild(auto);
+  for (let m = 36; m <= 96; m++) {
+    const { name, oct } = midiToName(m);
+    const o = document.createElement('option');
+    o.value = m; o.textContent = name + oct;
+    $('target').appendChild(o);
+  }
+}
+$('instrument').value = settings.instrument;
+$('refA').value = settings.refA;
+$('target').value = settings.target;
+
+function applyTarget() {
+  tracker.targetMidi = settings.target === 'auto' ? null : Number(settings.target);
+}
+function applyMode() {
+  const chordMode = settings.mode === 'chord';
+  $('modeSingle').setAttribute('aria-pressed', String(!chordMode));
+  $('modeChord').setAttribute('aria-pressed', String(chordMode));
+  $('singlePanel').hidden = chordMode;
+  $('chordPanel').hidden  = !chordMode;
+  $('targetField').hidden = chordMode;
+  $('statsPanel').hidden  = chordMode;
+  if (audio) routeAudio();
+  tracker.reset(); reading = null; chord.notes = [];
+  clearReadout();
+}
+function applyInstrument() {
+  const { min, max } = INSTRUMENTS[settings.instrument] || INSTRUMENTS.general;
+  audio?.yin.port.postMessage({ minFreq: min, maxFreq: max });
+  audio?.hps.port.postMessage({ minFreq: min, maxFreq: max });
+}
+applyTarget(); applyMode();
+
+$('modeSingle').onclick = () => { settings.mode = 'single'; saveSettings(); applyMode(); };
+$('modeChord').onclick  = () => { settings.mode = 'chord';  saveSettings(); applyMode(); };
+$('instrument').onchange = (e) => { settings.instrument = e.target.value; saveSettings(); applyInstrument(); };
+$('target').onchange     = (e) => { settings.target = e.target.value; saveSettings(); applyTarget(); };
+$('refA').onchange = (e) => {
+  const v = Math.max(410, Math.min(480, Number(e.target.value) || 440));
+  e.target.value = v; settings.refA = v; tracker.refA = v; saveSettings();
+};
+$('resetStats').onclick = () => { stats.reset(); renderStats(); };
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !/^(INPUT|SELECT|BUTTON)$/.test(document.activeElement?.tagName)) {
+    e.preventDefault(); $('toggleBtn').click();
+  }
+});
+
+// ─── Readout ──────────────────────────────────────────────────────────────────
+function clearReadout() {
+  $('noteName').textContent = '—'; $('noteOct').textContent = '';
+  $('noteHz').textContent = '— Hz';
+  $('needle').style.left = '50%'; $('needle').style.background = 'var(--dim)';
+  $('verdict').className = 'verdict'; $('verdict').innerHTML = '&nbsp;';
+  $('chordNotes').innerHTML = '<span class="hint">play a chord…</span>';
+  $('chordName').innerHTML = '&nbsp;';
+  lastVerdict = '';
+}
+
+function classify(cents) {
+  if (Math.abs(cents) <= IN_TUNE_CENTS) return 'ok';
+  return cents < 0 ? 'flat' : 'sharp';
+}
+
+function renderReading(r) {
+  if (!r) { clearReadout(); return; }
+  $('noteName').textContent = r.name;
+  $('noteOct').textContent  = r.oct;
+  $('noteHz').textContent   = `${r.freq.toFixed(1)} Hz`;
+  const c = Math.max(-50, Math.min(50, r.cents));
+  const cls = classify(r.cents);
+  const needle = $('needle');
+  needle.style.left = (50 + c) + '%';
+  needle.style.background = `var(--${cls === 'ok' ? 'ok' : cls})`;
+  const v = $('verdict');
+  const rounded = Math.round(r.cents);
+  const text = cls === 'ok' ? 'in tune' : cls === 'flat' ? `♭ flat ${Math.abs(rounded)}¢` : `♯ sharp ${rounded}¢`;
+  v.className = 'verdict ' + cls; v.textContent = text;
+  if (cls !== lastVerdict) { lastVerdict = cls; $('live').textContent = `${r.name}${r.oct} ${cls === 'ok' ? 'in tune' : cls}`; }
+}
+
+function renderChord(notes) {
+  const box = $('chordNotes');
+  box.innerHTML = '';
+  if (!notes.length) { box.innerHTML = '<span class="hint">play a chord…</span>'; $('chordName').innerHTML = '&nbsp;'; return; }
+  for (const { freq, magnitude } of notes) {
+    const { name, oct } = nearestNote(freq, settings.refA);
+    const row = document.createElement('div');
+    row.className = 'chord-note';
+    row.innerHTML = `<span class="note-pill">${name}${oct}</span>
+      <div class="note-bar-wrap"><div class="note-bar" style="width:${Math.round(magnitude * 100)}%"></div></div>
+      <span class="note-freq-label">${freq.toFixed(1)} Hz</span>`;
+    box.appendChild(row);
+  }
+  $('chordName').textContent = identifyChord(notes.map(n => n.freq), settings.refA);
+}
+
+function renderStats() {
+  const s = stats.summary();
+  $('stInTune').textContent = s.activeSec ? Math.round(s.inTunePct) + '%' : '—';
+  $('stAvg').textContent    = s.activeSec ? s.avgAbsCents.toFixed(1) + '¢' : '—';
+  $('stTime').textContent   = s.activeSec < 60 ? Math.round(s.activeSec) + 's'
+                                               : Math.floor(s.activeSec / 60) + 'm' + String(Math.round(s.activeSec % 60)).padStart(2, '0') + 's';
+}
+
+// ─── Plate ────────────────────────────────────────────────────────────────────
+const plate = $('plate'), pctx = plate.getContext('2d');
+const N_GRAINS = 30000, N_GHOST = 16000;
+const gx = new Float32Array(N_GRAINS), gy = new Float32Array(N_GRAINS);
+{ const rand = makePRNG(0xC1AD01); for (let i = 0; i < N_GRAINS; i++) { gx[i] = rand(); gy[i] = rand(); } }
+
+const THRESH = 0.07;
+const COLORS = { ok: [94, 230, 168], flat: [106, 167, 255], sharp: [255, 180, 84], chord: [167, 139, 250] };
+
+// Animated components: each has current (m, n, a) easing toward goal (gm, gn, ga).
+const comps = new Map();
+function setGoals(goals) {
+  const seen = new Set();
+  for (const g of goals) {
+    seen.add(g.key);
+    const c = comps.get(g.key);
+    if (c) { c.gm = g.m; c.gn = g.n; c.ga = g.a; }
+    else comps.set(g.key, { m: g.m, n: g.n, a: 0, gm: g.m, gn: g.n, ga: g.a });
+  }
+  for (const [k, c] of comps) if (!seen.has(k)) c.ga = 0;
+}
+function stepComps(dt) {
+  const k = reducedMotion ? 1 : 1 - Math.exp(-dt / 80);
+  for (const [key, c] of comps) {
+    c.m += (c.gm - c.m) * k; c.n += (c.gn - c.n) * k; c.a += (c.ga - c.a) * k;
+    if (c.ga === 0 && c.a < 0.01) comps.delete(key);
+  }
+}
+
+function resizePlate() {
+  const r = plate.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  plate.width = Math.round(r.width * dpr); plate.height = Math.round(r.height * dpr);
+  pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function drawGrains(list, count, rgb, alphaScale, size, W, ox, oy) {
+  const total = list.reduce((s, c) => s + c.a, 0);
+  if (total < 0.01) return;
+  const buckets = [[], [], []];
+  for (let i = 0; i < count; i++) {
+    const x = gx[i], y = gy[i];
+    let z = 0;
+    for (const c of list) z += c.a * plateZ(x, y, c.m, c.n);
+    z = Math.abs(z) / total;
+    if (z < THRESH) buckets[z < THRESH / 3 ? 2 : z < 2 * THRESH / 3 ? 1 : 0].push(i);
+  }
+  const alphas = [0.45, 0.7, 0.95];
+  for (let b = 0; b < 3; b++) {
+    pctx.fillStyle = `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alphas[b] * alphaScale})`;
+    for (const i of buckets[b]) pctx.fillRect(ox + gx[i] * W, oy + gy[i] * W, size, size);
+  }
+}
+
+let lastFrame = performance.now(), lastStats = 0, lastTrace = 0;
+function frame(now) {
+  const dt = Math.min(now - lastFrame, 100); lastFrame = now;
+  const cssW = plate.clientWidth;
+
+  // Goals from current state
+  if (settings.mode === 'single') {
+    if (reading) {
+      const [m, n] = modeForMidi(reading.targetMidi);
+      const s = detuneScale(reading.cents);
+      setGoals([{ key: 'single', m: m * s, n: n * s, a: 1 }]);
+    } else setGoals([]);
+  } else {
+    if (now - chord.last > 600) chord.notes = [];
+    setGoals(chord.notes.slice(0, 3).map(({ freq, magnitude }) => {
+      const midi = nearestNote(freq, settings.refA).midi;
+      const [m, n] = modeForMidi(midi);
+      return { key: midi, m, n, a: Math.max(0.25, magnitude) };
+    }));
+  }
+  stepComps(dt);
+
+  // Draw
+  pctx.fillStyle = '#0a0c0f'; pctx.fillRect(0, 0, cssW, cssW);
+  const pad = 14, W = cssW - pad * 2;
+  pctx.strokeStyle = '#1e2229'; pctx.lineWidth = 1; pctx.strokeRect(pad - .5, pad - .5, W + 1, W + 1);
+
+  const list = [...comps.values()];
+  if (list.length === 0) {
+    pctx.fillStyle = '#3a414d'; pctx.font = '13px SF Mono, monospace'; pctx.textAlign = 'center';
+    pctx.fillText(audio ? 'listening…' : 'press Start, then play or sing', cssW / 2, cssW / 2);
+  } else if (settings.mode === 'single' && reading) {
+    // Ghost: where the sand *should* be for the target note
+    const [tm, tn] = modeForMidi(reading.targetMidi);
+    if (Math.abs(reading.cents) > 1) {
+      drawGrains([{ m: tm, n: tn, a: 1 }], N_GHOST, [200, 205, 215], 0.35, 1.6, W, pad, pad);
+    }
+    drawGrains(list, N_GRAINS, COLORS[classify(reading.cents)], 1, 2, W, pad, pad);
+    pctx.fillStyle = '#8b93a1'; pctx.font = '11px SF Mono, monospace'; pctx.textAlign = 'left';
+    pctx.fillText(`target ${reading.name}${reading.oct} · mode (${tm},${tn})`, pad + 4, cssW - pad - 6);
+  } else {
+    drawGrains(list, N_GRAINS, settings.mode === 'chord' ? COLORS.chord : COLORS.ok, 1, 2, W, pad, pad);
+  }
+
+  if (now - lastStats > 250) { lastStats = now; renderStats(); }
+  if (now - lastTrace > 100 && settings.mode === 'single') { lastTrace = now; drawTrace(now); }
+  requestAnimationFrame(frame);
+}
+
+// ─── Pitch trace ──────────────────────────────────────────────────────────────
+const trace = $('trace'), tctx = trace.getContext('2d');
+function drawTrace(now) {
+  const r = trace.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  if (trace.width !== Math.round(r.width * dpr)) { trace.width = Math.round(r.width * dpr); trace.height = Math.round(r.height * dpr); }
+  tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const W = r.width, H = r.height;
+  tctx.clearRect(0, 0, W, H);
+  const y = (c) => H / 2 - (Math.max(-50, Math.min(50, c)) / 50) * (H / 2 - 4);
+  tctx.fillStyle = 'rgba(94,230,168,.18)';
+  tctx.fillRect(0, y(IN_TUNE_CENTS), W, y(-IN_TUNE_CENTS) - y(IN_TUNE_CENTS));
+  tctx.strokeStyle = '#2a303a'; tctx.beginPath(); tctx.moveTo(0, H / 2); tctx.lineTo(W, H / 2); tctx.stroke();
+  tctx.strokeStyle = '#e2e5ea'; tctx.lineWidth = 1.5; tctx.beginPath();
+  let pen = false, prevT = 0;
+  for (const p of stats.trace) {
+    const x = W - ((now - p.t) / stats.traceMs) * W;
+    if (!pen || p.t - prevT > 200) tctx.moveTo(x, y(p.cents)); else tctx.lineTo(x, y(p.cents));
+    pen = true; prevT = p.t;
+  }
+  tctx.stroke();
+}
+
+// ─── Audio ────────────────────────────────────────────────────────────────────
+function routeAudio() {
+  const { source, yin, hps } = audio;
+  try { source.disconnect(yin); } catch {}
+  try { source.disconnect(hps); } catch {}
+  source.connect(settings.mode === 'chord' ? hps : yin);
+}
+
+async function start() {
+  $('status').textContent = 'Requesting microphone…';
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: {
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+    }});
+  } catch (e) { $('status').textContent = 'Microphone unavailable: ' + e.message; return; }
+
+  try {
+    const ctx = new AudioContext();
+    await ctx.resume();
+    await ctx.audioWorklet.addModule('yin-processor.js');
+    await ctx.audioWorklet.addModule('hps-processor.js');
+    const source = ctx.createMediaStreamSource(stream);
+    const yin = new AudioWorkletNode(ctx, 'yin-processor');
+    const hps = new AudioWorkletNode(ctx, 'hps-processor');
+    audio = { ctx, stream, source, yin, hps };
+    hps.port.postMessage({ useOnsetGate: false }); // sustained notes must not time out
+    applyInstrument();
+    routeAudio();
+
+    yin.port.onmessage = (e) => {
+      if (settings.mode !== 'single') return;
+      const now = performance.now();
+      reading = tracker.update(e.data.freq, now);
+      stats.add(reading, now);
+      renderReading(reading);
+    };
+    hps.port.onmessage = (e) => {
+      if (settings.mode !== 'chord') return;
+      const notes = e.data.notes || [];
+      if (notes.length) { chord.notes = notes; chord.last = performance.now(); renderChord(notes); }
+      else if (performance.now() - chord.last > 600) renderChord([]);
+    };
+  } catch (e) {
+    stream.getTracks().forEach(t => t.stop());
+    $('status').textContent = 'Audio setup failed: ' + e.message; audio = null; return;
+  }
+  $('toggleBtn').textContent = 'Stop'; $('toggleBtn').classList.add('on');
+  $('status').textContent = 'Listening';
+}
+
+function stop() {
+  if (!audio) return;
+  audio.stream.getTracks().forEach(t => t.stop());
+  audio.ctx.close();
+  audio = null; reading = null; tracker.reset(); chord.notes = [];
+  $('toggleBtn').textContent = 'Start listening'; $('toggleBtn').classList.remove('on');
+  $('status').textContent = 'Mic off';
+  clearReadout();
+}
+
+$('toggleBtn').onclick = () => audio ? stop() : start();
+window.addEventListener('resize', resizePlate);
+resizePlate(); renderStats();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
