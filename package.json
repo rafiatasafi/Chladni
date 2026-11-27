@@ -1,0 +1,11 @@
+{
+  "name": "chladni",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Real-time pitch visualizer: a Chladni plate that sharpens as you come into tune.",
+  "scripts": {
+    "start": "python3 -m http.server 8000",
+    "test": "node --test test/*.test.js"
+  }
+}
